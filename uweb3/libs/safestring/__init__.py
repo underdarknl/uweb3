@@ -20,328 +20,372 @@ Additions of unsafe types to a safe type automatically escape up to the safe
 type. Handy escape() functions are present to do manual escaping if required.
 """
 
-# TODO: logger, dont output Enters
+#TODO: logger, dont output Enters
 # bash injection
 # mysql escaping
-__author__ = "Jan Klopper (jan@underdark.nl)"
+__author__ = 'Jan Klopper (jan@underdark.nl)'
 __version__ = 0.1
+
+import html
+import json
+import urllib.parse as urlparse
+import re
 
 # json encoder modules
 import datetime
-import html
-import json
-import re
-import urllib.parse as urlparse
 import uuid
-
-__all__ = [
-    "Basesafestring",
-    "SQLSAFE",
-    "Unsafestring",
-    "HTMLsafestring",
-    "JSONsafestring",
-    "JsonEncoder",
-    "URLqueryargumentsafestring",
-    "URLsafestring",
-    "EmailAddresssafestring",
-    "EmailHeadersafestring",
-]
+import warnings
 
 
 class Basesafestring(str):
-    """Base safe string class
-    This does not signal any safety against injection itself, use the child
-    classes instead!
-    """
+  """Base safe string class
+  This does not signal any safety against injection itself, use the child
+  classes instead!
+  """
 
-    def __add__(self, other):
-        """Adds a second string to this string, upgrading it in the process"""
-        data = "".join(
-            (  # do not use the __add__ since that creates a loop
-                self,  # the original item
-                self.__upgrade__(other),
-            )
-        )
-        return self.__class__(data)
+  def __add__(self, other):
+    """Adds a second string to this string, upgrading it in the process"""
+    data = ''.join(( # do not use the __add__ since that creates a loop
+        self, # the original item
+        self.__upgrade__(other)))
+    return self.__class__(data)
 
-    def __upgrade__(self, other):
-        """Upgrade a given object to be as safe, and in the same safety context as
-        the current object"""
-        if type(other) == self.__class__:  # same type, easy, lets add
-            return other
-        if isinstance(other, Basesafestring):  # lets unescape the other 'safe' type,
-            otherdata = other.unescape(
-                other
-            )  # its escaping is not needed for his context
-            return self.escape(otherdata)  # escape it using our context
-        return self.escape(str(other))  # escape it using our context
+  def __upgrade__(self, other):
+    """Upgrade a given object to be as safe, and in the same safety context as
+    the current object"""
+    if type(other) == self.__class__: #same type, easy, lets add
+      return other
+    if isinstance(other, Basesafestring): # lets unescape the other 'safe' type,
+      otherdata = other.unescape(other) # its escaping is not needed for his context
+      return self.escape(str(otherdata)) # escape it using our context
+    return self.escape(str(other)) # escape it using our context
 
-    def __new__(cls, data, **kwargs):
-        return super().__new__(
-            cls, cls.escape(cls, str(data)) if "unsafe" in kwargs else data
-        )
+  def __new__(cls, data, *, unsafe=False):
+    return super().__new__(cls, cls.escape(str(data)) if unsafe else data)
 
-    def __str__(self):
-        if self.__class__ == Basesafestring:
-            raise NotImplementedError
-        return super().__str__()
+  @classmethod
+  def compose(cls, value):
+    """Apply another encoding layer to the current representation."""
+    return cls(str(value), unsafe=True)
 
-    def __repr__(self):
-        if self.__class__ == Basesafestring:
-            raise NotImplementedError
-        return super().__repr__()
+  @classmethod
+  def convert(cls, value):
+    """Decode a safe-string value before encoding for the new context."""
+    if type(value) is cls:
+      return value
+    if isinstance(value, Basesafestring):
+      value = value.unescape(value)
+    return cls(str(value), unsafe=True)
 
-    def format(self, *args, **kwargs):
-        args = list(map(self.__upgrade__, args))
-        kwargs = {k: self.__upgrade__(v) for k, v in kwargs.items()}
-        return super().format(*args, **kwargs)
+  def __str__(self):
+    if self.__class__ == Basesafestring:
+      raise NotImplementedError
+    return super().__str__()
 
-    def escape(self, data):
-        raise NotImplementedError
+  def __repr__(self):
+    if self.__class__ == Basesafestring:
+      raise NotImplementedError
+    return super().__repr__()
 
-    def unescape(self, data):
-        raise NotImplementedError
+  def format(self, *args, **kwargs):
+    args = list(map(self.__upgrade__, args))
+    kwargs = {k: self.__upgrade__(v) for k, v in kwargs.items()}
+    return self.__class__(super().format(*args, **kwargs))
 
-    def join(self, items):
-        output = []
-        for item in items:
-            output.append(self.__upgrade__(item))
-        return self.__class__("".join(output))
+  @classmethod
+  def escape(cls, data):
+    raise NotImplementedError
+
+  @classmethod
+  def unescape(cls, data):
+    raise NotImplementedError
+
+  def join(self, items):
+    return self.__class__(super().join(self.__upgrade__(item) for item in items))
 
 
 class SQLSAFE(Basesafestring):
-    CHARS_ESCAPE_DICT = {
-        "\0": "\\0",
-        "\b": "\\b",
-        "\t": "\\t",
-        "\n": "\\n",
-        "\r": "\\r",
-        "\x1a": "\\Z",
-        '"': '\\"',
-        "'": "\\'",
-        "\\": "\\\\",
-    }
+  """Deprecated legacy SQL formatting; not a SQL injection defense.
 
-    CHARS_UNESCAPE_DICT = {
-        "\\0": "\0",
-        "\\b": "\b",
-        "\\t": "\t",
-        "\\n": "\n",
-        "\\r": "\r",
-        "\\Z": "\x1a",
-        '\\"': '"',
-        "\\'": "'",
-        "\\\\": "\\",
-    }
+  Use database-driver parameter binding for executable queries. This class
+  retains historical MySQL-style formatting for migration only.
+  """
+  def __new__(cls, data, *, unsafe=False, values=None):
+    if unsafe:
+      if values is None:
+        raise ValueError("Values should be a tuple")
+      return cls.escape(str(data), values)
+    return str.__new__(cls, data)
 
-    CHARS_ESCAPE_REGEX = re.compile(r"""[\0\b\t\n\r\x1a\"\'\\]""")
-    CHARS_UNESCAPE_REGEX = re.compile(
-        r"""((\\t)|(\\0)|(\\n)|(\\b)|(\\r)|(\\Z)|(\\")|(\\\\')|(\\\\\\))"""
-    )
-    PLACEHOLDERS_REGEX = re.compile(r"""\?+""")
-    QUOTES_REGEX = re.compile(r"""([\"'])(?:(?=(\\?))\2.)*?\1""", re.DOTALL)
+  CHARS_ESCAPE_DICT = {
+    '\0': '\\0',
+    '\b': '\\b',
+    '\t': '\\t',
+    '\n': '\\n',
+    '\r': '\\r',
+    '\x1a': '\\Z',
+    '"': '\\"',
+    '\'': '\\\'',
+    '\\': '\\\\'
+  }
 
-    def __upgrade__(self, other):
-        """Upgrade a given object to be as safe, and in the same safety context as
-        the current object
-        """
-        if type(other) == self.__class__:  # same type, easy, lets add
-            return other
-        elif isinstance(other, Basesafestring):  # lets unescape the other 'safe' type,
-            return self.sanitize(other.unescape(other))  # escape it using our context
-        return self.sanitize(" " + other, with_quotes=False)
+  CHARS_UNESCAPE_DICT = {
+    '\\0': '\0',
+    '\\b': '\b',
+    '\\t': '\t',
+    '\\n': '\n',
+    '\\r': '\r',
+    '\\Z': '\x1a',
+    '\\"': '"',
+    '\\\'': '\'',
+    '\\\\': '\\'
+  }
 
-    @classmethod
-    def sanitize(cls, value, with_quotes=True):
-        index = 0
-        escaped = ""
-        if len(cls.CHARS_ESCAPE_REGEX.findall(value)) == 0:
-            if not str.isdigit(value):
-                if with_quotes:
-                    return f"'{value}'"
-                return value
-            return value
-        for m in cls.CHARS_ESCAPE_REGEX.finditer(value):
-            escaped += value[index : m.span()[0]] + cls.CHARS_ESCAPE_DICT[m.group()]
-            index = m.span()[1]
-        escaped += value[index:]
-        if not str.isdigit(escaped):
-            if with_quotes:
-                return f"'{escaped}'"
-            return escaped
-        return escaped
+  CHARS_ESCAPE_REGEX = re.compile(r"""[\0\b\t\n\r\x1a\"\'\\]""")
+  CHARS_UNESCAPE_REGEX = re.compile(r"""((\\t)|(\\0)|(\\n)|(\\b)|(\\r)|(\\Z)|(\\")|(\\\\')|(\\\\\\))""")
+  PLACEHOLDERS_REGEX = re.compile(r"""\?+""")
+  QUOTES_REGEX = re.compile(r"""([\"'])(?:(?=(\\?))\2.)*?\1""", re.DOTALL)
 
-    def escape(self, sql, values):
-        x = 0
-        escaped = ""
-        if not isinstance(values, tuple):
-            raise ValueError("Values should be a tuple")
+  def __upgrade__(self, other):
+    """Legacy SQL concatenation; not safe for untrusted input."""
+    if type(other) == self.__class__:
+      return other
+    warnings.warn("SQLSAFE concatenation is deprecated; use database parameter binding",
+                  DeprecationWarning, stacklevel=2)
+    if isinstance(other, Basesafestring):
+      return self.sanitize(str(other.unescape(other)))
+    return self.sanitize(" " + str(other), with_quotes=False)
 
-        if len(self.PLACEHOLDERS_REGEX.findall(sql)) != len(values):
-            raise ValueError("Number of values does not match number of replacements")
+  @classmethod
+  def sanitize(cls, value, with_quotes=True):
+    index = 0
+    escaped = ""
+    if len(cls.CHARS_ESCAPE_REGEX.findall(value)) == 0:
+      if not str.isdigit(value):
+        if with_quotes:
+          return f"'{value}'"
+        return value
+      return value
+    for m in cls.CHARS_ESCAPE_REGEX.finditer(value):
+      escaped += value[index:m.span()[0]] + cls.CHARS_ESCAPE_DICT[m.group()]
+      index = m.span()[1]
+    escaped += value[index:]
+    if not str.isdigit(escaped):
+      if with_quotes:
+        return f"'{escaped}'"
+      return escaped
+    return escaped
 
-        for index, m in enumerate(self.PLACEHOLDERS_REGEX.finditer(sql)):
-            escaped += sql[x : m.span()[0]] + self.sanitize(values[index])
-            x = m.span()[1]
-        escaped += sql[x:]
-        return SQLSAFE(escaped)
+  @classmethod
+  def escape(cls, sql, values):
+    warnings.warn("SQLSAFE is deprecated; use database parameter binding",
+                  DeprecationWarning, stacklevel=2)
+    x = 0
+    escaped = ""
+    if not isinstance(values, tuple):
+      raise ValueError("Values should be a tuple")
 
-    def unescape(self, value):
-        if not isinstance(value, SQLSAFE):
-            raise ValueError(
-                f"The value needs to be an instance of the SQLSAFE class and not of type: {type(value)}"
-            )
-        x = 0
-        escaped = ""
-        for index, m in enumerate(self.CHARS_UNESCAPE_REGEX.finditer(value)):
-            escaped += value[x : m.span()[0]]
-            target = value[m.span()[0] : m.span()[1]]
-            escaped += self.CHARS_UNESCAPE_DICT.get(target)
-            x = m.span()[1]
-        escaped += value[x:]
-        return SQLSAFE(escaped)
+    if len(cls.PLACEHOLDERS_REGEX.findall(sql)) != len(values):
+      raise ValueError("Number of values does not match number of replacements")
+
+    for index, m in enumerate(cls.PLACEHOLDERS_REGEX.finditer(sql)):
+      escaped += sql[x:m.span()[0]] + cls.sanitize(str(values[index]))
+      x = m.span()[1]
+    escaped += sql[x:]
+    return SQLSAFE(escaped)
+
+  @classmethod
+  def unescape(cls, value):
+    if not isinstance(value, SQLSAFE):
+      raise ValueError("Value must be an SQLSAFE instance")
+    result = []
+    index = 0
+    while index < len(value):
+      pair = value[index:index + 2]
+      if pair in cls.CHARS_UNESCAPE_DICT:
+        result.append(cls.CHARS_UNESCAPE_DICT[pair])
+        index += 2
+      else:
+        result.append(value[index])
+        index += 1
+    return ''.join(result)
 
 
 # what follows are the actual useable classes that are safe in specific contexts
 class Unsafestring(Basesafestring):
-    """This class removes any escaping done"""
+  """This class removes any escaping done"""
 
-    def escape(self, data):
-        return data
+  @classmethod
+  def escape(cls, data):
+    return data
 
-    def unescape(self, data):
-        return data
+  @classmethod
+  def unescape(cls, data):
+    return data
 
 
 class HTMLsafestring(Basesafestring):
-    """This class signals that the content is HTML safe"""
+  """HTML-encoded or explicitly trusted HTML; not safe for arbitrary sinks."""
 
-    def escape(self, data):
-        return html.escape(data)
+  def __html__(self):
+    """Expose the existing trusted HTML representation to compatible renderers."""
+    return self
 
-    def unescape(self, data):
-        return html.unescape(data)
+  @classmethod
+  def escape(cls, data):
+    return html.escape(data)
+
+  @classmethod
+  def unescape(cls, data):
+    return html.unescape(data)
 
 
 class JSONsafestring(Basesafestring):
-    """This class signals that the content is JSON safe
+  """JSON-encoded content; legacy string operations may produce fragments.
 
-    Most of this will be handled by just feeding regular python objects into
-    json.dumps, but for some outputs this might be handy. Eg, when outputting
-    partial json into dynamic generated javascript files
-    """
+  Use from_value() or json.dumps() for complete JSON documents. JSON encoding
+  alone does not make an arbitrary value safe to embed in an HTML script.
+  """
 
-    def __new__(cls, data, **kwargs):
-        if isinstance(data, str):
-            data = cls.escape(cls, str(data)) if "unsafe" in kwargs else data
-        else:
-            data = json.dumps(data, cls=JsonEncoder)
-        return super().__new__(cls, data)
+  def __new__(cls, data, *, unsafe=False):
+    if isinstance(data, str):
+      data = cls.escape(str(data)) if unsafe else data
+    else:
+      data = json.dumps(data, cls=JsonEncoder)
+    return super().__new__(cls, data)
 
-    def escape(self, data):
-        return json.dumps(data, cls=JsonEncoder)
+  @classmethod
+  def from_value(cls, value):
+    """Serialize a Python value as a complete JSON document."""
+    return cls(json.dumps(value, cls=JsonEncoder))
 
-    def unescape(self, data):
-        if not isinstance(data, str):
-            raise TypeError
-        return json.loads(data)
+  @classmethod
+  def escape(cls, data):
+    return json.dumps(data, cls=JsonEncoder)
 
+  @classmethod
+  def unescape(cls, data):
+    if not isinstance(data, str):
+      raise TypeError
+    return json.loads(data)
 
 class JsonEncoder(json.JSONEncoder):
-    def default(self, o):
-        if isinstance(o, datetime.datetime):
-            return o.strftime("%F %T")
-        if isinstance(o, datetime.date):
-            return o.strftime("%F")
-        if isinstance(o, datetime.time):
-            return o.strftime("%T")
-        if isinstance(o, uuid.UUID):
-            return str(o)
-        if hasattr(o, "__json__"):
-            return str(o.__json__())
-        if hasattr(o, "__html__"):
-            return str(o.__html__())
-        if hasattr(o, "__dict__"):
-            return o.__dict__
-        try:
-            return super().default(o)
-        except TypeError:
-            return str(o)
+  def default (self, o):
+    if isinstance(o, datetime.datetime):
+      return o.strftime('%F %T')
+    if isinstance(o, datetime.date):
+      return o.strftime('%F')
+    if isinstance(o, datetime.time):
+      return o.strftime('%T')
+    if isinstance(o, uuid.UUID):
+      return str(o)
+    if hasattr(o, "__json__"):
+      return str(o.__json__())
+    if hasattr(o, "__html__"):
+      return str(o.__html__())
+    if hasattr(o, "__dict__"):
+      return o.__dict__
+    try:
+      return super().default(o)
+    except TypeError:
+      return str(o)
 
 
 class URLqueryargumentsafestring(Basesafestring):
-    """This class signals that the content is URL query argument safe"""
+  """This class signals that the content is URL query argument safe"""
 
-    def escape(self, data):
-        """Encode any non url argument chars"""
-        return urlparse.quote_plus(data)
+  @classmethod
+  def escape(cls, data):
+    """Encode any non url argument chars"""
+    return urlparse.quote_plus(data)
 
-    def unescape(self, data):
-        """Decode any encoded non url argument chars"""
-        return urlparse.unquote_plus(data)
+  @classmethod
+  def unescape(cls, data):
+    """Decode any encoded non url argument chars"""
+    return urlparse.unquote_plus(data)
+
+
+class URLpathsegmentsafestring(Basesafestring):
+  """Percent-encode a URL path segment (not a complete path or query).
+
+  WSGI servers may decode escaped slashes before routing; use a query
+  argument or stable identifier for values containing path separators.
+  """
+
+  @classmethod
+  def escape(cls, data):
+    return urlparse.quote(data, safe='', encoding='utf-8', errors='strict')
+
+  @classmethod
+  def unescape(cls, data):
+    return urlparse.unquote(data, encoding='utf-8', errors='strict')
 
 
 class URLsafestring(Basesafestring):
-    """This class signals that the content is URL safe, for use in http headers
-    like redirects, but also calls to wget or the like
+  """Legacy URL normalization, not scheme/host validation or shell escaping.
+
+  Validate complete destination URLs according to the consumer's policy.
+  """
+
+  @classmethod
+  def escape(cls, data):
+    """Drops everything that does not fit in a url
+
+    Since urlparse does not filter out new line chars well do that ourselves
+
+    http://www.ietf.org/rfc/rfc1738.txt
+    http://www.ietf.org/rfc/rfc2396.txt
+    http://www.ietf.org/rfc/rfc3986.txt
+    https://tools.ietf.org/html/rfc3986#section-2 uri chars
     """
+    if '\n' in data or '\r' in data:
+      data = data.splitlines()[0]
+    return urlparse.urlparse(data).geturl()
 
-    def escape(self, data):
-        """Drops everything that does not fit in a url
-
-        Since urlparse does not filter out new line chars well do that ourselves
-
-        http://www.ietf.org/rfc/rfc1738.txt
-        http://www.ietf.org/rfc/rfc2396.txt
-        http://www.ietf.org/rfc/rfc3986.txt
-        https://tools.ietf.org/html/rfc3986#section-2 uri chars
-        """
-        if "\n" in data or "\r" in data:
-            data = data.splitlines()[0]
-        return urlparse.urlparse(data).geturl()
-
-    def unescape(self, data):
-        """Can't unremove non url elements so we'll just return the string"""
-        return data
+  @classmethod
+  def unescape(cls, data):
+    """Can't unremove non url elements so we'll just return the string"""
+    return data
 
 
 class EmailAddresssafestring(Basesafestring):
-    """This class signals that the content is a safe Email address
+  """This class signals that the content is a safe Email address
 
-    Its usefull when sending out emails or constructing email headers
-    Email Header injection is subverted.
-    """
+  Its usefull when sending out emails or constructing email headers
+  Email Header injection is subverted.
+  """
 
-    def escape(self, data):
-        """Drops everything that does not fit in an email address"""
-        regex = re.compile(
-            r"""(
+  @classmethod
+  def escape(cls, data):
+    """Drops everything that does not fit in an email address"""
+    regex = re.compile(r'''(
         [a-zA-Z0-9._%+-]+ # username
         @ # @ symbol
         ([a-zA-Z0-9.-]+) # domain name
-        (\.[a-zA-Z]{2,4}) # dot-something
-    )""",
-            re.VERBOSE,
-        )
-        result = regex.search(data)
-        if result:
-            return result.group()
-        return ""
+        (\.[a-zA-Z]{2,63})(?![a-zA-Z]) # dot-something
+    )''', re.VERBOSE)
+    match = regex.search(data)
+    if match is None:
+      raise ValueError("No email address found")
+    return match.group()
 
-    def unescape(self, data):
-        """Can't unremove non address elements so we'll just return the string"""
-        return data
+  @classmethod
+  def unescape(cls, data):
+    """Can't unremove non address elements so we'll just return the string"""
+    return data
 
 
 class EmailHeadersafestring(Basesafestring):
-    """This class signals that the content is a safe Email header
+  """This class signals that the content is a safe Email header
 
-    Its usefull when sending out emails or constructing email headers."""
+  Its usefull when sending out emails or constructing email headers."""
 
-    def escape(self, data):
-        """Drops everything that does not fit in a email header"""
-        return data.replace("\n", "").replace("\r", "")
+  @classmethod
+  def escape(cls, data):
+    """Drops everything that does not fit in a email header"""
+    return data.replace("\n", "").replace("\r", "")
 
-    def unescape(self, data):
-        """Can't unremove non header elements so we'll just return the string"""
-        return data
+  @classmethod
+  def unescape(cls, data):
+    """Can't unremove non header elements so we'll just return the string"""
+    return data

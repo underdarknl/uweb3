@@ -1,19 +1,16 @@
-# This workflow will install Python dependencies, run tests and lint with a single version of Python
-# For more information see: https://help.github.com/actions/language-and-framework-guides/using-python-with-github-actions
-
 name: Python application
 
 on:
   push:
-    branches: [ dev ]
+    branches: [ master ]
   pull_request:
-    branches: [ dev ]
+    branches: [ master ]
+
 permissions:
   contents: read
 
 jobs:
   build:
-
     runs-on: ubuntu-latest
     services:
       mysql:
@@ -35,7 +32,7 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install flake8 requests
+        pip install flake8 pytest requests "SQLAlchemy>=1.4,<2"
         if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
     - name: Lint with flake8
       run: |
@@ -44,7 +41,19 @@ jobs:
         flake8 . --count --exit-zero --max-line-length=79 --statistics
     - name: Run uweb3 unittests
       run: |
-        python3 -m unittest test.test_model
-        python3 -m unittest test.test_request
-        python3 -m unittest test.test_templateparser
-        python3 -m test.uweb3tests.serve & sleep 5 && python3 -m unittest test.test_uweb3tests
+        # Run each module in its own interpreter: older regression fixtures
+        # deliberately replace modules in sys.modules to simulate drivers.
+        # Continue after each failing module, but fail the job at the end.
+        status=0
+        # The legacy SQLAlchemy suite owns its schema; run it before the
+        # SQLTalk suite, which creates similarly named tables.
+        python3 -m unittest test.test_model_alchemy || status=1
+        for file in test/test_*.py uweb3/tests/test_*.py; do
+          if [ "$file" = test/test_model_alchemy.py ]; then continue; fi
+          python3 -m unittest discover -s "$(dirname "$file")" -p "$(basename "$file")" || status=1
+        done
+        # These older library suites do not follow the test_*.py convention.
+        python3 -m unittest uweb3.libs.safestring.test || status=1
+        python3 -m unittest uweb3.libs.sqltalk.sqlresult_test || status=1
+        python3 -m test.uweb3tests.serve & sleep 5 && python3 -m unittest test.test_uweb3tests || status=1
+        exit "$status"

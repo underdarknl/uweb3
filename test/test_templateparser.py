@@ -143,11 +143,22 @@ class TemplateTagBasic(unittest.TestCase):
         result = self.tmpl(template).Parse(noun="cows", adjective="Beefy")
         self.assertEqual(result, "Beefy cows are better than other cows.")
 
+<<<<<<< HEAD
     def testEmptyOrWhitespace(self):
         """[BasicTag] Empty tags or tags containing whitespace aren't actual tags"""
         template = "This [is a] broken [] template, really"
         result = self.tmpl(template).Parse(**{"is a": "HORRIBLY", "": ", NASTY"})
         self.assertEqual(result, template)
+=======
+  def testBadCharacterTags(self):
+    """[BasicTag] Tags containing bad characters are not considered tags"""
+    bad_chars = r""" :~!@#$%^&*()+-={}\|;':",./<>? """
+    template = ''.join('[%s] [check]' % char for char in bad_chars)
+    expected = ''.join('[%s] ..' % char for char in bad_chars)
+    replaces = {char: 'FAIL' for char in bad_chars}
+    replaces['check'] = '..'
+    self.assertEqual(self.tmpl(template).Parse(**replaces), expected)
+>>>>>>> master
 
     def testBadCharacterTags(self):
         """[BasicTag] Tags containing bad characters are not considered tags"""
@@ -216,7 +227,25 @@ class TemplateTagIndexed(unittest.TestCase):
         class Mapping(dict):
             """A subclass of a dictionary, so we can define attributes on it."""
 
+<<<<<<< HEAD
             NAME = "attribute"
+=======
+  def testTemplateIndexingCharacters(self):
+    """[IndexedTag] Tags indexes may be made of word chars and dashes only,
+    they should however not start and end with _ to avoid access to
+    private vars.
+    _ is allowed elsewhere in the string."""
+    good_chars = "aAzZ0123-."
+    bad_chars = r""" :~!@#$%^&*()+={}\|;':",/<>? """
+    for index in good_chars:
+      tag = {index: 'SUCCESS'}
+      template = '[tag:%s]' % index
+      self.assertEqual(self.tmpl(template).Parse(tag=tag), 'SUCCESS')
+    for index in bad_chars:
+      tag = {index: 'FAIL'}
+      template = '[tag:%s]' % index
+      self.assertEqual(self.tmpl(template).Parse(tag=tag), template)
+>>>>>>> master
 
         template = "Template used [tag:NAME] lookup."
         lookup_attr = "Template used attribute lookup."
@@ -243,6 +272,7 @@ class TemplateTagIndexed(unittest.TestCase):
             template = "[tag:%s]" % index
             self.assertEqual(self.tmpl(template).Parse(tag=tag), template)
 
+<<<<<<< HEAD
     def testTemplateUnderscoreCharacters(self):
         """[IndexedTag] Tags indexes may be made of word chars and dashes and dots
         only, they should however not start and end with _ to avoid access to
@@ -252,6 +282,12 @@ class TemplateTagIndexed(unittest.TestCase):
         tag = {"test_test": "SUCCESS"}
         template = "[tag:%s]" % "test_test"
         self.assertEqual(self.tmpl(template).Parse(tag=tag), "SUCCESS")
+=======
+    # check if private vars are impossible to reach.
+    tag = {'_test_': 'SUCCESS'}
+    template = '[tag:%s|raw]' % '_test_'
+    self.assertEqual(self.tmpl(template).Parse(tag=tag), template)
+>>>>>>> master
 
         tag = {"_test": "SUCCESS"}
         template = "[tag:%s]" % "_test"
@@ -321,6 +357,7 @@ class TemplateTagFunctions(unittest.TestCase):
             templateparser.TemplateFunctionError, self.parse, template, num=1
         )
 
+<<<<<<< HEAD
     def testAlwaysString(self):
         """[TagFunctions] Tag function return is always converted to string."""
         template = "[number]"
@@ -330,6 +367,23 @@ class TemplateTagFunctions(unittest.TestCase):
         template = "[number|int]"
         self.parser.RegisterFunction("int", int)
         self.assertEqual(self.parse(template, number=3), "3")
+=======
+  def testFunctionCharacters(self):
+    """[TagFunctions] Tags functions may contain word chars and dashes only"""
+    good_funcs = "aAzZ0123-_"
+    good_func = lambda tag: 'SUCCESS'
+    bad_funcs = r""" :~!@#$%^&*+={}\;':"./<>?| """
+    bad_func = lambda tag: 'FAIL'
+    for index in good_funcs:
+      template = '[tag|%s]' % index
+      self.parser.RegisterFunction(index, good_func)
+      self.assertEqual(self.parse(template, tag='foo'), 'SUCCESS')
+    for index in bad_funcs:
+      template = '[tag|%s]' % index
+      self.parser.RegisterFunction(index, bad_func)
+      self.assertEqual(self.parse(template, tag='foo'), template)
+    self.parser.RegisterFunction('|', bad_func)
+>>>>>>> master
 
     def testFunctionCharacters(self):
         """[TagFunctions] Tags functions may contain word chars and dashes only"""
@@ -481,6 +535,7 @@ class TemplateTagFunctionClosures(unittest.TestCase):
         result = self.parse(template, tag=self.tag)
         self.assertEqual(result, template)
 
+<<<<<<< HEAD
     def testVariableClosureArgument(self):
         """[TagClosures] tags that try to use vars in their function arguments
         should never have access to the python scope."""
@@ -488,6 +543,13 @@ class TemplateTagFunctionClosures(unittest.TestCase):
         self.assertRaises(
             templateparser.TemplateNameError, self.parse, template, tag=self.tag
         )
+=======
+  def testCharactersInClosureArguments(self):
+    """[TagClosures] Arguments strings may contain specialchars"""
+    template = '[tag|strlimit(20, "`-=./<>?`!@#$%^&*_+[]\\\\{}|;\':")|raw]'
+    result = self.parser.ParseString(template, tag=self.tag)
+    self.assertTrue(result.endswith('`-=./<>?`!@#$%^&*_+[]\\{}|;\':'))
+>>>>>>> master
 
     def testComplexClosureWithoutArguments(self):
         """[TagClosures] Complex tag closure-functions without arguments succeed"""
@@ -934,7 +996,15 @@ class TemplateTagPresenceCheck(unittest.TestCase):
 
 
 class TemplateStringRepresentations(unittest.TestCase):
+<<<<<<< HEAD
     """Test cases for string representation of various TemplateParser parts."""
+=======
+  """Test cases for string representation of various TemplateParser parts."""
+  def setUp(self):
+    self.strip = lambda string: re.sub(r'\s', '', string)
+    self.tmpl = templateparser.Template
+    self.parser = templateparser.Parser()
+>>>>>>> master
 
     def setUp(self):
         self.strip = lambda string: re.sub("\s", "", string)
@@ -1135,6 +1205,7 @@ class DictTemplateTagBasic(unittest.TestCase):
         )
         self.assertEqual(result, output)
 
+<<<<<<< HEAD
     def testEmptyOrWhitespace(self):
         """[BasicTag] Empty tags or tags containing whitespace aren't actual tags"""
         template = "This [is a] broken [] template, really"
@@ -1143,6 +1214,18 @@ class DictTemplateTagBasic(unittest.TestCase):
             **{"is a": "HORRIBLY", "": ", NASTY"}
         )
         self.assertEqual(result, output)
+=======
+  def testBadCharacterTags(self):
+    """[BasicTag] Tags containing bad characters are not considered tags"""
+    bad_chars = r""" :~!@#$%^&*()+-={}\|;':",./<>? """
+    template = ''.join('[%s] [check]' % char for char in bad_chars)
+    tags = {'[check]': '..'}
+    replaces = {char: 'FAIL' for char in bad_chars}
+    replaces['check'] = '..'
+    output = {'tags': tags,
+              'templatecontent': template}
+    self.assertEqual(self.tmpl(template, dictoutput=True).Parse(**replaces), output)
+>>>>>>> master
 
     def testBadCharacterTags(self):
         """[BasicTag] Tags containing bad characters are not considered tags"""
