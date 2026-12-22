@@ -71,3 +71,4 @@ class Connection:
       self._original[key] = value
       del self.uncommitted_cookies[0]
     self._original.clear()
+

@@ -198,8 +198,8 @@ def DatabaseConnection():
   """Returns an SQLTalk database connection to 'uWeb3_model_test'."""
   return create_engine('mysql+pymysql://{user}:{passwd}@{host}/{db}'.format(
     host='localhost',
-    user='stef',
-    passwd='password',
+    user='uweb3test',
+    passwd='uweb3test',
     db='uweb_test'
   ))
 
@@ -211,3 +211,4 @@ def Create_session(engine):
 
 if __name__ == '__main__':
   unittest.main(testRunner=unittest.TextTestRunner(verbosity=2))
+

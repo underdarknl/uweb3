@@ -53,3 +53,4 @@ class Mongo(Connector):
         print('%s closed connection to: %r' %
               (self.Name(), self.options.get('database', 'Unspecified')))
       client.close()
+

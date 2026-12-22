@@ -157,3 +157,4 @@ class Cursor(QueryBuilder):
   OperationalError = sqlite3.OperationalError
   ProgrammingError = sqlite3.ProgrammingError
   Warning = sqlite3.Warning
+

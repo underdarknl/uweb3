@@ -2,7 +2,6 @@
 """uWeb3 model base classes."""
 
 # Standard modules
-import base64
 import configparser
 import copy
 import datetime
@@ -14,7 +13,6 @@ import hmac
 import json
 import secrets
 import stat
-import sqlite3
 import tempfile
 import time
 
@@ -42,30 +40,7 @@ class PermissionError(Error):
 class TransactionMixin:
   @classmethod
   def autocommit(cls, connection, value):
-    # MySQL separates SQLTalk's context policy from driver autocommit.
-    try:
-      setter = connection.SetAutoCommit
-    except AttributeError:
-      setter = connection.autocommit
-    return setter(value)
-
-  @classmethod
-  def commit(cls, connection):
-    return connection.commit()
-
-  @classmethod
-  def rollback(cls, connection):
-    return connection.rollback()
-
-
-def _IsBadFieldError(error):
-  if error.args and error.args[0] == 1054:
-    return True
-  if isinstance(error, sqlite3.OperationalError):
-    message = str(error).lower()
-    return (message.startswith('no such column:') or
-            (message.startswith('table ') and ' has no column named ' in message))
-  return False
+    connection.autocommit(value)
 
 class SettingsManager(object):
   """Read and update an INI configuration file."""
@@ -227,7 +202,7 @@ class SettingsManager(object):
 
 
 
-class SecureCookie(TransactionMixin):
+class SecureCookie(object):
   """Stateless, signed JSON cookies with a CRUD-style interface.
   The contents are authenticated, not encrypted. A valid cookie indicates
   that an issuer with the application's signing secret issued the contents;
@@ -252,11 +227,10 @@ class SecureCookie(TransactionMixin):
   def __init__(self, connection):
     """Wrap the request-local cookie mapping supplied by the connector."""
     self.connection = connection
-    if hasattr(type(connection), 'RelevantConnection'):
-      connection = connection.RelevantConnection(level=1)
-    self._cookie_connection = connection
     self.request, self.cookies, self.cookie_salt = connection
     self.debug = getattr(connection, 'debug', False)
+    if self.debug:
+      print('current cookies (unvalidated) for request:', self.cookies)
 
     if isinstance(self.cookie_salt, str):
       self._signing_key = self.cookie_salt.encode('utf-8')
@@ -348,11 +322,8 @@ class SecureCookie(TransactionMixin):
     attributes['max_age'] = 0
     attributes['expires'] = 'Thu, 01 Jan 1970 00:00:00 GMT'
     # Request.DeleteCookie does not currently support path/domain attributes.
-    if hasattr(self._cookie_connection, 'delete'):
-      self._cookie_connection.delete(name, **attributes)
-    else:
-      self.request.AddCookie(name, '', **attributes)
-      self.cookies.pop(name, None)
+    self.request.AddCookie(name, '', **attributes)
+    self.cookies.pop(name, None)
     self._cached_token = None
     self._rawcookie = ''
     self._valid = False
@@ -414,11 +385,8 @@ class SecureCookie(TransactionMixin):
     deadline = self._Expiry(attributes, previous_expiry)
     token = self._CreateToken(data, deadline)
     name = self.TableName()
-    if hasattr(self._cookie_connection, 'insert'):
-      self._cookie_connection.insert(name, token, **attributes)
-    else:
-      self.request.AddCookie(name, token, **attributes)
-      self.cookies[name] = token
+    self.request.AddCookie(name, token, **attributes)
+    self.cookies[name] = token
     self._attrs = {key: value for key, value in attributes.items()
                    if key not in ('max_age', 'max-age', 'expires')}
     # Decode the issued token instead of holding a reference to caller data.
@@ -1196,7 +1164,7 @@ class Record(BaseRecord):
         self.key = result.insertid
       self._record = copy.deepcopy(self._DataRecord())
     except cursor.OperationalError as err_obj:
-      if _IsBadFieldError(err_obj):
+      if err_obj.args and err_obj.args[0] == 1054:
         raise BadFieldError(err_obj.args[1] if len(err_obj.args) > 1 else str(err_obj)) from err_obj
       raise DatabaseError(err_obj) from err_obj
 
@@ -1219,7 +1187,7 @@ class Record(BaseRecord):
           values=self._Changes(),
           conditions=self._PrimaryKeyCondition(self.connection, primary))
     except cursor.OperationalError as err_obj:
-      if _IsBadFieldError(err_obj):
+      if err_obj.args and err_obj.args[0] == 1054:
         raise BadFieldError(err_obj.args[1] if len(err_obj.args) > 1 else str(err_obj)) from err_obj
       raise DatabaseError(err_obj) from err_obj
 

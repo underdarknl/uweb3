@@ -89,8 +89,6 @@ class Request:
     self.env['host'] = self.headers.get('Host', '').strip().lower()
     self.logger = logger
     self.errorlogger = errorlogger
-    self.noparse = self.headers.get('accept', '').lower() == 'application/json'
-
     if self.method in ('POST', 'PUT', 'DELETE'):
       request_body_size = 0
       try:
@@ -150,13 +148,9 @@ class Request:
               except:
                 pass
             if filename:
-              file_obj = {'filename': filename,
-                          'ContentType': ContentType,
-                          'content': content}
-              if self.vars['files'].get(name):
-                self.vars['files'][name].append(file_obj)
-              else:
-                self.vars['files'][name] = [file_obj]
+              self.vars['files'][name] = {'filename': filename,
+                                          'ContentType': ContentType,
+                                          'content': content}
             else:
               fields.append('%s=%s' % (name, content))
         self.vars[self.method.lower()] = IndexedFieldStorage(stringIO.StringIO('&'.join(fields)),

@@ -1417,3 +1417,4 @@ TAG_FUNCTIONS = {
     'values': lambda d: list(d.values()),
     'sorted': sorted,
     'len': len}
+

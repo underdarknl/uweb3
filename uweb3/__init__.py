@@ -464,3 +464,4 @@ class HotReload:
       """Restart µWeb3 with all provided system arguments."""
       self.running.clear()
       os.execl(sys.executable, sys.executable, * sys.argv)
+

@@ -502,3 +502,4 @@ class AlchemyRecord(AlchemyBaseRecord):
     these changes and only updates the changed values. If no values are present
     no query will be commited."""
     self.session.commit()
+

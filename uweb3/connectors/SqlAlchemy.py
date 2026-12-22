@@ -77,3 +77,4 @@ class SqlAlchemy(Connector):
     finally:
       if engine is not None:
         engine.dispose()
+

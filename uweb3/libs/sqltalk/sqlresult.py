@@ -328,3 +328,4 @@ class ResultSet(object):
   def fieldnames(self):
     """Returns a tuple of the fieldnames that are in this ResultSet."""
     return tuple(self._fields)
+

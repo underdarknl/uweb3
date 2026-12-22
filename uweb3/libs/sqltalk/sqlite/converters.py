@@ -122,3 +122,4 @@ sqlite3.register_adapter(datetime.datetime, AdaptDatetime)
 sqlite3.register_adapter(time.struct_time, AdaptTimeStruct)
 sqlite3.register_converter('DATE', ConvertDate)
 sqlite3.register_converter('TIMESTAMP', ConvertTimestamp)
+

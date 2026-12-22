@@ -150,7 +150,6 @@ class Connection(Escaping, pymysql.connections.Connection):
 
     self.transactional = bool(self.server_capabilities &
                               constants.CLIENT.TRANSACTIONS)
-    self._commit_on_exit = True
     self.autocommit_mode = None
     if autocommit is not None:
       self.autocommit_mode = autocommit
@@ -181,7 +180,7 @@ class Connection(Escaping, pymysql.connections.Connection):
         if self.debug:
           self.logger.debug('Transaction rolled back.', exc_info=(
               exc_type, exc_value, _exc_traceback))
-      elif self._commit_on_exit:
+      else:
         try:
           self.commit()
         except BaseException:
@@ -194,14 +193,6 @@ class Connection(Escaping, pymysql.connections.Connection):
           self.logger.debug('Transaction committed.')
     finally:
       self.lock.release()
-
-  def SetAutoCommit(self, value):
-    """Control automatic commits at SQLTalk cursor context boundaries."""
-    if not value:
-      if not self.transactional:
-        raise self.OperationalError('Server does not support transactions')
-      self._SetAutocommitState(False)
-    self._commit_on_exit = bool(value)
 
   def commit(self):
     super().commit()

@@ -31,3 +31,4 @@ InterfaceError = sqlite3.InterfaceError
 InternalError = sqlite3.InternalError
 NotSupportedError = sqlite3.NotSupportedError
 OperationalError = sqlite3.OperationalError
+
